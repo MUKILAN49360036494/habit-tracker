@@ -716,7 +716,14 @@ async function syncToCloud(showMessage=true){
     const response=await fetch(endpoint,{
       method:'POST',
       headers:{'Content-Type':'text/plain;charset=utf-8'},
-      body:JSON.stringify({habits,logs,taskLogs,updatedAt:new Date().toISOString()})
+      body:JSON.stringify({
+        state:{
+          habits,
+          logs,
+          taskLogs,
+          updatedAt:new Date().toISOString()
+        }
+      })
     });
     const result=await response.json();
     if(!result||result.ok!==true)throw new Error(result?.error||'Upload failed');
@@ -737,10 +744,13 @@ async function syncFromCloud(showMessage=true){
     const response=await fetch(endpoint+'?action=get&t='+Date.now(),{cache:'no-store'});
     const result=await response.json();
     if(!result||result.ok!==true)throw new Error(result?.error||'Download failed');
-    if(Array.isArray(result.habits)){
-      habits=result.habits;
-      logs=result.logs&&typeof result.logs==='object'?result.logs:{};
-      taskLogs=result.taskLogs&&typeof result.taskLogs==='object'?result.taskLogs:{};
+    const cloudState=result.state&&typeof result.state==='object'
+      ?result.state
+      :{habits:result.habits||[],logs:result.logs||{},taskLogs:result.taskLogs||{}};
+    if(Array.isArray(cloudState.habits)){
+      habits=cloudState.habits;
+      logs=cloudState.logs&&typeof cloudState.logs==='object'?cloudState.logs:{};
+      taskLogs=cloudState.taskLogs&&typeof cloudState.taskLogs==='object'?cloudState.taskLogs:{};
       localStorage.setItem('hapid_habits',JSON.stringify(habits));
       localStorage.setItem('hapid_logs',JSON.stringify(logs));
       localStorage.setItem('hapid_task_logs',JSON.stringify(taskLogs));
