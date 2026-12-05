@@ -436,6 +436,19 @@ input,select{color-scheme:light}
         <button class="reset-btn" onclick="removeBgImage()">✕ Remove Background Image</button>
       </div>
 
+      <!-- GOOGLE SHEETS SYNC -->
+      <div class="settings-card">
+        <h3>☁️ Google Sheets Sync</h3>
+        <p style="font-size:.82rem;color:var(--muted);margin-bottom:12px">Use the deployed Apps Script web app URL to sync habits and tasks across devices.</p>
+        <input type="url" id="cloudEndpoint" placeholder="https://script.google.com/macros/s/..." style="width:100%;background:#fff;border:1px solid var(--border);color:var(--text);border-radius:9px;padding:11px 15px;font-family:inherit;font-size:.82rem;outline:none;margin-bottom:10px"/>
+        <div style="display:flex;gap:10px;flex-wrap:wrap">
+          <button class="btn btn-primary" onclick="saveCloudEndpoint()">Save Connection</button>
+          <button class="reset-btn" onclick="syncFromCloud()">Pull from Sheet</button>
+          <button class="reset-btn" onclick="syncToCloud()">Push to Sheet</button>
+        </div>
+        <div id="cloudStatus" style="font-size:.78rem;color:var(--muted);margin-top:12px">Not connected</div>
+      </div>
+
     </div>
   </div>
 
@@ -656,6 +669,87 @@ function save(){
   localStorage.setItem('hapid_habits', JSON.stringify(habits));
   localStorage.setItem('hapid_logs',   JSON.stringify(logs));
   localStorage.setItem('hapid_task_logs', JSON.stringify(taskLogs));
+  queueCloudPush();
+}
+
+let cloudPushTimer=null;
+
+function getCloudEndpoint(){
+  return (JSON.parse(localStorage.getItem('hapid_settings')||'{}').cloudEndpoint||'').trim();
+}
+
+function setCloudStatus(message,color=''){
+  const status=document.getElementById('cloudStatus');
+  if(status){
+    status.textContent=message;
+    status.style.color=color||'var(--muted)';
+  }
+}
+
+function saveCloudEndpoint(){
+  const endpoint=document.getElementById('cloudEndpoint').value.trim();
+  if(!endpoint||!/^https:\/\/script\.google\.com\/macros\/s\/.+\/exec$/.test(endpoint)){
+    setCloudStatus('Enter a valid deployed Apps Script web app URL','var(--red)');
+    return;
+  }
+  const settings=JSON.parse(localStorage.getItem('hapid_settings')||'{}');
+  settings.cloudEndpoint=endpoint;
+  localStorage.setItem('hapid_settings',JSON.stringify(settings));
+  setCloudStatus('Connected - syncing…','var(--green)');
+  syncFromCloud();
+}
+
+function queueCloudPush(){
+  if(!getCloudEndpoint())return;
+  clearTimeout(cloudPushTimer);
+  cloudPushTimer=setTimeout(()=>syncToCloud(false),700);
+}
+
+async function syncToCloud(showMessage=true){
+  const endpoint=getCloudEndpoint();
+  if(!endpoint){
+    if(showMessage)setCloudStatus('Not connected','var(--red)');
+    return;
+  }
+  try{
+    setCloudStatus(showMessage?'Uploading…':'Auto-sync uploading…');
+    const response=await fetch(endpoint,{
+      method:'POST',
+      headers:{'Content-Type':'text/plain;charset=utf-8'},
+      body:JSON.stringify({habits,logs,taskLogs,updatedAt:new Date().toISOString()})
+    });
+    const result=await response.json();
+    if(!result||result.ok!==true)throw new Error(result?.error||'Upload failed');
+    setCloudStatus('Saved to Google Sheets ✓','var(--green)');
+  }catch(error){
+    setCloudStatus('Sync failed: '+error.message,'var(--red)');
+  }
+}
+
+async function syncFromCloud(showMessage=true){
+  const endpoint=getCloudEndpoint();
+  if(!endpoint){
+    if(showMessage)setCloudStatus('Not connected','var(--red)');
+    return;
+  }
+  try{
+    setCloudStatus(showMessage?'Downloading…':'Checking Google Sheets…');
+    const response=await fetch(endpoint+'?action=get&t='+Date.now(),{cache:'no-store'});
+    const result=await response.json();
+    if(!result||result.ok!==true)throw new Error(result?.error||'Download failed');
+    if(Array.isArray(result.habits)){
+      habits=result.habits;
+      logs=result.logs&&typeof result.logs==='object'?result.logs:{};
+      taskLogs=result.taskLogs&&typeof result.taskLogs==='object'?result.taskLogs:{};
+      localStorage.setItem('hapid_habits',JSON.stringify(habits));
+      localStorage.setItem('hapid_logs',JSON.stringify(logs));
+      localStorage.setItem('hapid_task_logs',JSON.stringify(taskLogs));
+      render();
+    }
+    setCloudStatus('Synced from Google Sheets ✓','var(--green)');
+  }catch(error){
+    setCloudStatus('Sync failed: '+error.message,'var(--red)');
+  }
 }
 
 function todayKey(){
@@ -1576,6 +1670,11 @@ function resetColors(){
 }
 
 function initSettings(){
+  const settings=JSON.parse(localStorage.getItem('hapid_settings')||'{}');
+  if(document.getElementById('cloudEndpoint')){
+    document.getElementById('cloudEndpoint').value=settings.cloudEndpoint||'';
+  }
+  if(settings.cloudEndpoint)setCloudStatus('Connected','var(--green)');
   // render presets
   const row=document.getElementById('presetRow');
   if(row&&!row.children.length){
@@ -1676,6 +1775,9 @@ function removeBgImage(){
   if(saved.bg){document.documentElement.style.setProperty('--bg',saved.bg);document.body.style.backgroundColor=saved.bg;}
   if(saved.card)document.documentElement.style.setProperty('--card',saved.card);
   if(saved.bgImg)setBgImageOnBody(saved.bgImg,saved.bgOpacity||70);
+  if(saved.cloudEndpoint){
+    setTimeout(()=>syncFromCloud(false),500);
+  }
 })();
 
 // ─── INIT ─────────────────────────────────────────────────
